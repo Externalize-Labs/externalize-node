@@ -1,0 +1,52 @@
+name: Live check
+
+# The hosted node behind the online verifier must keep building proofs for the
+# newest mainnet ledgers. Protocol upgrades add XDR the node has to decode, and
+# a deployment that lags main fails silently for every visitor. This fetches
+# the newest bundle from the public node every six hours and verifies it with
+# the released verifier, so a stale or broken deployment fails a run instead.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      node:
+        description: Node base URL
+        default: https://externalize-node.vercel.app
+
+permissions:
+  contents: read
+
+env:
+  NODE: ${{ inputs.node || 'https://externalize-node.vercel.app' }}
+  VERIFIER: v0.3.0
+
+jobs:
+  mainnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install the released verifier
+        run: |
+          base=https://github.com/Externalize-Labs/externalize/releases/download/$VERIFIER
+          asset=externalize-$VERIFIER-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSLO "$base/$asset"
+          curl -fsSL "$base/SHA256SUMS" | grep " $asset\$" | sha256sum -c -
+          tar xzf "$asset"
+          install -m 0755 "$(find . -name externalize -type f | head -1)" /usr/local/bin/externalize
+          externalize --version
+
+      - name: Node status
+        run: curl -fsS --max-time 60 "$NODE/v1/status" | tee status.json
+
+      - name: Fetch the newest mainnet bundle
+        run: |
+          code=$(curl -sS -L --max-time 240 -o bundle.json -w '%{http_code}' "$NODE/v1/ledgers/latest/bundle")
+          if [ "$code" != 200 ]; then
+            echo "::error::$NODE returned HTTP $code for the latest bundle: $(head -c 400 bundle.json)"
+            exit 1
+          fi
+
+      - name: Verify it against the validators' signatures
+        run: externalize verify bundle.json
