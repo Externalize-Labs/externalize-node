@@ -126,6 +126,18 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestIndexDescribesTheNode(t *testing.T) {
+	srv := newServer(t)
+	code, body, _ := get(t, srv, "/")
+	if code != http.StatusOK || !strings.Contains(body, `"service":"exnode"`) || !strings.Contains(body, "/v1/status") {
+		t.Fatalf("status %d: %s", code, body)
+	}
+	// Only the bare path: unknown paths still 404.
+	if code, _, _ := get(t, srv, "/nope"); code != http.StatusNotFound {
+		t.Fatalf("/nope: status %d, want 404", code)
+	}
+}
+
 func TestStatusReportsArchiveLag(t *testing.T) {
 	s := &server.Server{
 		Builder:    &bundle.Builder{Network: "Test SDF Network ; September 2015"},

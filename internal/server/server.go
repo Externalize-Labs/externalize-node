@@ -45,6 +45,7 @@ type Server struct {
 
 // Handler returns the HTTP routes.
 //
+//	GET /                          (what this node is, its routes, and where to verify)
 //	GET /healthz
 //	GET /metrics
 //	GET /v1/status
@@ -54,6 +55,7 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	s.metrics = newMetrics()
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.index)
 	mux.Handle("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/status", s.status)
@@ -62,6 +64,26 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/transactions/{hash}/bundle", s.transactionBundle)
 	limited := withRateLimit(newRateLimiter(s.RatePerSecond, max(s.RateBurst, 1)), s.ClientIPHeader, mux)
 	return withAccessLog(s.Log, s.metrics, withCORS(s.CORSOrigins, limited))
+}
+
+// index answers a request for the bare node URL, which people open from a
+// README or a verifier footer, with what the node is instead of a 404.
+func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"service": "exnode",
+		"about":   "Builds Externalize proof bundles from history archives and Stellar RPC. It is not trusted: verifiers check every bundle against the validators' signatures.",
+		"network": s.Builder.Network,
+		"verify":  "https://externalize-labs.github.io/externalize/",
+		"source":  "https://github.com/Externalize-Labs/externalize-node",
+		"routes": []string{
+			"GET /v1/status",
+			"GET /v1/ledgers/latest/bundle",
+			"GET /v1/ledgers/{seq}/bundle?tx=<hash>&invocation=<hash>:<op>&contract=<C…>&txset=true",
+			"GET /v1/transactions/{hash}/bundle?op=<n>&txset=true",
+			"GET /healthz",
+			"GET /metrics",
+		},
+	})
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
